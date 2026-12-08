@@ -3,46 +3,43 @@ import asyncio
 import csv
 import time
 from datetime import datetime
-from pathlib import Path
 
 from bleak import BleakScanner, BleakClient
 
+from src.config import (
+    DEVICE_NAME,
+    CHAR_UUID,
+    DATA_PATH,
+    NUM_FLEX,
+    RECORD_SECONDS,
+    COUNTDOWN_SECONDS,
+    MIN_WINDOW_SAMPLES,
+    FLEX_COLUMNS,
+    CONTACT_COLUMNS,
+    IMU_COLUMNS,
+    VALID_LABELS,
+)
 
-# ---------- Bluetooth settings ----------
-DEVICE_NAME = "ESP32-BLE"
-CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8"
-
-
-# ---------- Recording settings ----------
-NUM_FLEX = 10
-RECORD_SECONDS = 5
-COUNTDOWN_SECONDS = 3
+from src.ble_utils import decode_packet
+from src.features import extract_features
 
 
 # ---------- Sensor columns ----------
-FLEX_NAMES = [f"MC{i}" for i in range(8)] + [
-    "Direct1",
-    "Direct2",
-]
 
-# C1 = Thumb
-# C2 = Index
-# C3 = Middle
-# C4 = Ring
-# C5 = Pinky
+FLEX_NAMES = FLEX_COLUMNS
+
+# C1 = Inside pinky
+# C2 = Inside ring
+# C3 = Inside middle
+# C4 = Top middle
+# C5 = Index
+# C6 = Thumb
 #
 # Each contact value is 0 (not touching) or 1 (touching).
-CONTACT_NAMES = [
-    "C1C2",  # Thumb + Index
-    "C1C3",  # Thumb + Middle
-    "C1C4",  # Thumb + Ring
-    "C1C5",  # Thumb + Pinky
-]
 
-IMU_NAMES = [
-    "qw", "qx", "qy", "qz",
-    "ax", "ay", "az",
-]
+CONTACT_NAMES = CONTACT_COLUMNS
+
+IMU_NAMES = IMU_COLUMNS
 
 HEADER = (
     ["session", "trial", "label", "timestamp"]
@@ -52,9 +49,9 @@ HEADER = (
 )
 
 # Use a new file to preserve your original training data.
-OUTPUT = Path("asl_training_data_with_contacts.csv")
+OUTPUT = DATA_PATH
 
-# 10 flex + 4 contact + 7 IMU = 21 values
+# 10 flex + 5 contact + 10 IMU = 25 values
 EXPECTED_VALUES = (
     NUM_FLEX
     + len(CONTACT_NAMES)
@@ -63,6 +60,7 @@ EXPECTED_VALUES = (
 
 
 async def main():
+
     print("Searching for ESP32...")
 
     device = await BleakScanner.find_device_by_name(
@@ -74,19 +72,27 @@ async def main():
         print("ESP32 not found. Check power and Bluetooth.")
         return
 
-    file_exists = OUTPUT.exists() and OUTPUT.stat().st_size > 0
+    file_exists = (
+        OUTPUT.exists()
+        and OUTPUT.stat().st_size > 0
+    )
 
     # Prevent accidentally mixing different CSV formats.
     if file_exists:
+
         with OUTPUT.open("r", newline="") as f:
             existing_header = next(csv.reader(f), None)
 
         if existing_header != HEADER:
+
             print("Existing CSV has different columns.")
             print("Rename or move it before collecting.")
             return
 
-    session = datetime.now().strftime("%Y%m%d_%H%M%S")
+    session = datetime.now().strftime(
+        "%Y%m%d_%H%M%S_%f"
+    )
+
     trial = 0
 
     active = False
@@ -96,96 +102,100 @@ async def main():
     current_label = ""
 
     def on_data(sender, data):
+
         nonlocal bad_packets, zero_packets
 
         if not active:
             return
 
         try:
-            values = data.decode("utf-8").strip().split(",")
 
-            if len(values) != EXPECTED_VALUES:
-                bad_packets += 1
-                return
+            # ---------- Decode sensor data ----------
 
-            # ---------- 10 flex sensor values ----------
-            flex = [
-                int(x)
-                for x in values[:NUM_FLEX]
-            ]
+            # 10 flex sensor values
+            # 5 contact sensor values
+            # 10 IMU values
+            #
+            # Sensor data is decoded and validated
+            # using the shared Bluetooth decoder
 
-            # ---------- 4 contact sensor values ----------
-            contact_start = NUM_FLEX
-            contact_end = contact_start + len(CONTACT_NAMES)
+            sensor_values = decode_packet(data)
 
-            contacts = [
-                int(x)
-                for x in values[contact_start:contact_end]
-            ]
-
-            # ---------- 7 IMU values ----------
-            imu = [
-                float(x)
-                for x in values[contact_end:]
-            ]
-
-            # ---------- Validate sensor data ----------
-            if any(not 0 <= x <= 4095 for x in flex):
-                bad_packets += 1
-                return
-
-            if any(x not in (0, 1) for x in contacts):
-                bad_packets += 1
-                return
+            flex = sensor_values[:NUM_FLEX]
 
             if 0 in flex:
+
                 zero_packets += 1
 
                 if zero_packets == 1:
+
                     print("\nZero reading detected!")
-                    for name, value in zip(FLEX_NAMES, flex):
+
+                    for name, value in zip(
+                        FLEX_NAMES, flex
+                    ):
                         print(f"{name}: {value}")
 
             # ---------- Store sample ----------
+
+            # All rows from one recording have the same
+            # session, trial number, and letter label
+
             rows.append(
-                [session, trial, current_label, time.time()]
-                + flex
-                + contacts
-                + imu
+                [
+                    session,
+                    trial,
+                    current_label,
+                    time.monotonic(),
+                ]
+                + sensor_values
             )
 
         except (ValueError, UnicodeDecodeError):
+
             bad_packets += 1
 
     print("Connecting...")
 
     async with BleakClient(device, timeout=30) as client:
-        await client.start_notify(CHAR_UUID, on_data)
+
+        await client.start_notify(
+            CHAR_UUID,
+            on_data,
+        )
 
         print("Connected!")
         print("Waiting for BLE readings to start...")
+
         await asyncio.sleep(5)
 
         with OUTPUT.open("a", newline="") as f:
+
             writer = csv.writer(f)
 
             if not file_exists:
+
                 writer.writerow(HEADER)
                 f.flush()
 
-            while True:
-                label = input(
-                    "\nEnter ASL sign (A-Z), or EXIT to quit: "
-                ).strip().upper()
+            while client.is_connected:
+
+                # Run input separately so Bluetooth
+                # communication is not blocked
+
+                label = await asyncio.to_thread(
+                    input,
+                    "\nEnter ASL sign (A-Z), NONE, or EXIT: ",
+                )
+
+                label = label.strip().upper()
 
                 if label == "EXIT":
                     break
 
-                if (
-                    len(label) != 1
-                    or label not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                ):
-                    print("Enter a single letter A-Z.")
+                if label not in VALID_LABELS:
+
+                    print("Enter A-Z or NONE.")
                     continue
 
                 current_label = label
@@ -193,9 +203,42 @@ async def main():
 
                 print(f"\nPreparing to record {label}...")
 
+                # ---------- Recording instructions ----------
+
+                if label in ("J", "Z"):
+
+                    print(
+                        "Prepare the starting handshape."
+                    )
+
+                    print(
+                        "Perform the complete movement "
+                        "once during recording."
+                    )
+
+                    print(
+                        "Hold the final handshape until STOP."
+                    )
+
+                elif label == "NONE":
+
+                    print(
+                        "Relax your hand or perform ordinary "
+                        "non-letter movements."
+                    )
+
+                else:
+
+                    print(
+                        "Form the letter before recording "
+                        "and hold it until STOP."
+                    )
+
+                # Countdown before recording
                 for seconds in range(
                     COUNTDOWN_SECONDS, 0, -1
                 ):
+
                     print(f"{seconds}...")
                     await asyncio.sleep(1)
 
@@ -206,47 +249,105 @@ async def main():
                 print(f"RECORDING {label}!")
 
                 active = True
+
                 await asyncio.sleep(RECORD_SECONDS)
+
                 active = False
 
+                print("STOP!")
                 print(f"Captured {len(rows)} samples.")
 
                 if bad_packets:
+
                     print(
                         f"Malformed packets: {bad_packets}"
                     )
 
                 if zero_packets:
+
                     print(
                         f"WARNING: {zero_packets} samples "
                         "contain a zero flex reading."
                     )
 
                 if not rows:
+
                     print("No valid data received. Try again.")
                     continue
 
-                choice = input(
-                    "Save this trial? (Y/N): "
-                ).strip().upper()
+                # Reject incomplete recording trials
+                if len(rows) < MIN_WINDOW_SAMPLES:
+
+                    print(
+                        "Not enough valid samples. "
+                        "Please repeat this trial."
+                    )
+
+                    continue
+
+                # Verify that this recording can be processed
+                # by the same feature extraction used in training
+
+                try:
+
+                    readings = [
+                        row[4:]
+                        for row in rows
+                    ]
+
+                    timestamps = [
+                        row[3]
+                        for row in rows
+                    ]
+
+                    extract_features(
+                        readings,
+                        timestamps,
+                    )
+
+                except ValueError as error:
+
+                    print(f"Invalid recording: {error}")
+                    print("Please repeat this trial.")
+                    continue
+
+                choice = await asyncio.to_thread(
+                    input,
+                    "Save this trial? (Y/N): ",
+                )
+
+                choice = choice.strip().upper()
 
                 if choice == "Y":
+
                     writer.writerows(rows)
                     f.flush()
 
                     print(
                         f"Saved {len(rows)} rows to {OUTPUT}"
                     )
+
+                    print(
+                        f"Trial {trial} saved for {label}."
+                    )
+
                 else:
+
                     print("Trial discarded.")
 
-        await client.stop_notify(CHAR_UUID)
+        if client.is_connected:
+
+            await client.stop_notify(CHAR_UUID)
 
     print("\nCollection complete!")
 
 
 if __name__ == "__main__":
+
     try:
+
         asyncio.run(main())
+
     except KeyboardInterrupt:
+
         print("\nCollection stopped.")

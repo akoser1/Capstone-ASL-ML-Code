@@ -1,200 +1,292 @@
 
 import asyncio
-from collections import Counter, deque
+import time
 
 import joblib
-import pandas as pd
+
 from bleak import BleakScanner, BleakClient
 
-from src.config import MODEL_PATH, FEATURE_COLUMNS
+from src.config import (
+    DEVICE_NAME,
+    CHAR_UUID,
+    MODEL_PATH,
+    RECORD_SECONDS,
+    COUNTDOWN_SECONDS,
+    MIN_WINDOW_SAMPLES,
+    CONFIDENCE_THRESHOLD,
+    RESET_SECONDS,
+)
 
-
-# ---------- Bluetooth settings ----------
-DEVICE_NAME = "ESP32-BLE"
-CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8"
-
-
-# ---------- Sensor configuration ----------
-NUM_FLEX = 10
-NUM_CONTACT = 4
-NUM_IMU = 7
-
-# ESP32 sends:
-# 10 flex readings
-# 4 contact readings (0 or 1)
-# 7 IMU readings
-EXPECTED_VALUES = NUM_FLEX + NUM_CONTACT + NUM_IMU
-
-# Model uses 10 flex + 4 contact = 14 features
-EXPECTED_FEATURES = NUM_FLEX + NUM_CONTACT
-
-# Contact order:
-# C1C2 = Thumb + Index
-# C1C3 = Thumb + Middle
-# C1C4 = Thumb + Ring
-# C1C5 = Thumb + Pinky
-
-SENSOR_COLUMNS = [
-    "MC0", "MC1", "MC2", "MC3",
-    "MC4", "MC5", "MC6", "MC7",
-    "Direct1", "Direct2",
-    "C1C2", "C1C3", "C1C4", "C1C5",
-]
-
-# Smooth the last 5 predictions
-prediction_history = deque(maxlen=5)
+from src.ble_utils import decode_packet
+from src.features import make_feature_frame
 
 
 async def main():
+
     print("Loading trained Random Forest...")
+
+    # Make sure the model has been trained
+    if not MODEL_PATH.exists():
+
+        print("Trained model not found.")
+        print("Run python main.py to train the model.")
+        return
 
     model = joblib.load(MODEL_PATH)
 
-    # Verify model and configuration match the glove
-    if len(FEATURE_COLUMNS) != EXPECTED_FEATURES:
-        raise ValueError(
-            "config.py must define 14 features: "
-            "10 flex + 4 contact."
-        )
+    print("Model loaded successfully!")
 
-    if list(FEATURE_COLUMNS) != SENSOR_COLUMNS:
-        raise ValueError(
-            "FEATURE_COLUMNS in config.py must match "
-            "the ESP32 sensor order."
-        )
-
-    if model.n_features_in_ != EXPECTED_FEATURES:
-        raise ValueError(
-            f"Trained model expects {model.n_features_in_} "
-            f"features, but the glove provides "
-            f"{EXPECTED_FEATURES}. Run python main.py "
-            f"to retrain."
-        )
+    print(
+        "Supported labels:",
+        ", ".join(model.classes_)
+    )
 
     print("Searching for ESP32...")
 
     device = await BleakScanner.find_device_by_name(
         DEVICE_NAME,
-        timeout=15,
+        timeout=15
     )
 
     if device is None:
+
         print("ESP32 not found. Check Bluetooth and power.")
         return
 
     print("Connecting to ESP32...")
 
-    packet_count = 0
+    active = False
+
+    readings = []
+    timestamps = []
+
+    bad_packets = 0
+
+    # Store the letters that have been recognized
+    recognized_text = ""
 
     def on_data(sender, data):
-        nonlocal packet_count
+
+        nonlocal bad_packets
+
+        if not active:
+            return
 
         try:
-            # Decode comma-separated BLE packet
-            values = data.decode("utf-8").strip().split(",")
 
-            if len(values) != EXPECTED_VALUES:
-                print(
-                    f"Skipped packet: expected "
-                    f"{EXPECTED_VALUES} values, "
-                    f"received {len(values)}"
-                )
-                return
+            # ---------- Decode comma-separated BLE packet ----------
 
-            # ---------- Flex sensors ----------
-            flex_values = [
-                int(value)
-                for value in values[:NUM_FLEX]
-            ]
+            # 10 flex readings
+            # 5 contact readings (0 or 1)
+            # 10 IMU readings
+            #
+            # Decode and validate all 25 sensor values
+            # using the same decoder as training data collection
 
-            # ---------- Contact sensors ----------
-            contact_values = [
-                int(value)
-                for value in values[
-                    NUM_FLEX:NUM_FLEX + NUM_CONTACT
-                ]
-            ]
+            sensor_values = decode_packet(data)
 
-            # ---------- IMU ----------
-            # Parse IMU readings, but don't use them
-            # for prediction because the IMU is disabled.
-            imu_values = [
-                float(value)
-                for value in values[
-                    NUM_FLEX + NUM_CONTACT:
-                ]
-            ]
+            # Store readings from the complete recording window
+            readings.append(sensor_values)
 
-            # ---------- Validate readings ----------
-            if any(
-                value < 0 or value > 4095
-                for value in flex_values
-            ):
-                return
+            timestamps.append(time.monotonic())
 
-            if any(
-                value not in (0, 1)
-                for value in contact_values
-            ):
-                return
+        except (ValueError, UnicodeDecodeError):
 
-            # ---------- Build model input ----------
-            sensor_values = flex_values + contact_values
-
-            X_live = pd.DataFrame(
-                [sensor_values],
-                columns=SENSOR_COLUMNS,
-            )
-
-            # ---------- Predict ----------
-            prediction = model.predict(X_live)[0]
-
-            probabilities = model.predict_proba(X_live)[0]
-            confidence = max(probabilities)
-
-            # ---------- Smooth predictions ----------
-            prediction_history.append(prediction)
-
-            stable_prediction = Counter(
-                prediction_history
-            ).most_common(1)[0][0]
-
-            packet_count += 1
-
-            # Print every 5th prediction
-            if packet_count % 5 == 0:
-                print(
-                    f"Predicted: {prediction} | "
-                    f"Smoothed: {stable_prediction} | "
-                    f"RF probability: {confidence:.1%}"
-                )
-
-        except (ValueError, UnicodeDecodeError) as error:
-            print("Invalid BLE data:", error)
+            bad_packets += 1
 
     try:
+
         async with BleakClient(device, timeout=30) as client:
-            await client.start_notify(CHAR_UUID, on_data)
+
+            await client.start_notify(
+                CHAR_UUID,
+                on_data
+            )
 
             print("Connected!")
             print("Waiting for sensor readings...")
-            print("Make an ASL handshape.")
+
+            await asyncio.sleep(5)
+
+            print("\nASL FULL GLOVE LIVE DEMO")
+
+            print("Perform any trained ASL letter.")
+            print("Hold static letters during recording.")
+            print("Perform J or Z once during recording.")
+
             print("Press Ctrl+C to stop.\n")
 
-            while True:
-                await asyncio.sleep(1)
+            while client.is_connected:
+
+                # ---------- Prepare for next letter ----------
+
+                print("\n------------------------------")
+                print("READY FOR NEXT LETTER")
+                print("------------------------------")
+
+                print("Prepare your handshape.")
+
+                for seconds in range(
+                    COUNTDOWN_SECONDS, 0, -1
+                ):
+
+                    print(f"{seconds}...")
+                    await asyncio.sleep(1)
+
+                # Clear previous sensor readings
+                readings = []
+                timestamps = []
+                bad_packets = 0
+
+                # ---------- Record complete gesture ----------
+
+                print("PERFORM YOUR LETTER!")
+
+                active = True
+
+                await asyncio.sleep(RECORD_SECONDS)
+
+                active = False
+
+                print("STOP!")
+
+                print(
+                    f"Captured {len(readings)} samples."
+                )
+
+                if bad_packets:
+
+                    print(
+                        f"Malformed packets: {bad_packets}"
+                    )
+
+                # Reject incomplete recordings
+                if len(readings) < MIN_WINDOW_SAMPLES:
+
+                    print(
+                        "Not enough sensor readings. "
+                        "Please try again."
+                    )
+
+                    await asyncio.sleep(RESET_SECONDS)
+                    continue
+
+                # ---------- Build model input ----------
+
+                # Convert the complete recording window
+                # into the same features used during training
+
+                try:
+
+                    X_live = make_feature_frame(
+                        readings,
+                        timestamps,
+                    )
+
+                except ValueError as error:
+
+                    print(f"Invalid recording: {error}")
+
+                    await asyncio.sleep(RESET_SECONDS)
+                    continue
+
+                # Verify model and configuration match the glove
+                if model.n_features_in_ != X_live.shape[1]:
+
+                    raise ValueError(
+                        f"Trained model expects "
+                        f"{model.n_features_in_} features, "
+                        f"but the recording provides "
+                        f"{X_live.shape[1]}. "
+                        "Run python main.py to retrain."
+                    )
+
+                # Verify the feature names and order
+                if list(X_live.columns) != list(
+                    model.feature_names_in_
+                ):
+
+                    raise ValueError(
+                        "Model features do not match "
+                        "the current sensor configuration. "
+                        "Run python main.py to retrain."
+                    )
+
+                # ---------- Predict ----------
+
+                probabilities = model.predict_proba(
+                    X_live
+                )[0]
+
+                best_index = probabilities.argmax()
+
+                prediction = model.classes_[best_index]
+
+                confidence = probabilities[best_index]
+
+                print("\nPrediction:", prediction)
+
+                print(
+                    f"RF probability: {confidence:.1%}"
+                )
+
+                # ---------- Accept or reject prediction ----------
+
+                # Reject predictions with low probability
+                if confidence < CONFIDENCE_THRESHOLD:
+
+                    print(
+                        "Uncertain prediction. Try again."
+                    )
+
+                # NONE represents resting or non-letter movements
+                elif prediction == "NONE":
+
+                    print("No letter detected.")
+
+                else:
+
+                    # Append the recognized letter to the text
+                    recognized_text += prediction
+
+                    print("LETTER ACCEPTED!")
+
+                # ---------- Display recognized text ----------
+
+                print(
+                    f"\nRecognized text: {recognized_text}"
+                )
+
+                # Give the user time to relax their hand
+                # before performing the next letter
+
+                print("\nRelax your hand.")
+
+                await asyncio.sleep(RESET_SECONDS)
+
+            if client.is_connected:
+
+                await client.stop_notify(CHAR_UUID)
 
     except asyncio.CancelledError:
+
         pass
 
     except KeyboardInterrupt:
+
         pass
 
     print("\nLive prediction stopped.")
 
+    print(f"Final recognized text: {recognized_text}")
+
 
 if __name__ == "__main__":
+
     try:
+
         asyncio.run(main())
+
     except KeyboardInterrupt:
+
         print("\nDisconnected.")

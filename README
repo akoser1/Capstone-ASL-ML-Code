@@ -1,15 +1,3 @@
-Connect ESP32 and run: [python -m src.collect_data]
-    Repeat this for the letters you want your model to recognize
-    Collect multiple independent trials for every letter
-
-Train Random Forest once you have enough labeled data
-    [python main.py]
-    This loads dataset, splits it, trains RF, evaluates it, and saves the trained model
-
-Test predictions
-    [python -m src.predict]
-    Loads trained RF and predicts a letter using the example sensor measurements
-
 Git Commands:
     git status
     git add .
@@ -21,3 +9,13 @@ Dummy Test Commands:
     python generate_dummy_data.py
     python main.py
     python -m src.predict
+
+Training and Live Predict Commands:
+    python -m Bluetooth.collect_training_data
+    python main.py
+    
+    python -m Bluetooth.predict_live_ble --> timed terminal demo
+    python -m Bluetooth.predict_live_auto --> automatic terminal demo
+    python -m Bluetooth.live_demo_gui --> final graphical demo
+
+50 trials for each letter, 100 NONE trials
