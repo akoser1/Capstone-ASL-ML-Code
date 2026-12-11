@@ -172,7 +172,6 @@ def make_feature_frame(readings, timestamps):
 
 
 # 60 sensor rows
-# 25 values per row
-# 3 sec recording
-# each trial produces 25x15 = 375 features
+# 26 values per row
+# Each trial produces 26 x 15 = 390 features
 # same calculation is performed for every letter during both training and live prediction

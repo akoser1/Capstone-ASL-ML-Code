@@ -39,13 +39,14 @@ FLEX_COLUMNS = [
     "MC8", "MC9"
 ]
 
-# 5 Contact Sensor Combinations
+# 6 Contact Sensor Combinations
 CONTACT_COLUMNS = [
-    "C1C6",  # Inside pinky + Thumb
-    "C2C6",  # Inside ring + Thumb
-    "C3C5",  # Inside middle + Index
-    "C3C6",  # Inside middle + Thumb
-    "C4C5"   # Top middle + Index
+    "C1C6",  # Inside pinky and thumb
+    "C2C6",  # Inside ring and thumb
+    "C3C5",  # Inside middle and index
+    "C3C6",  # Inside middle and thumb
+    "C4C5",  # Top middle and index
+    "C4C6"   # Top middle and thumb
 ]
 
 # BNO080 IMU
