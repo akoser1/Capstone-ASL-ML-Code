@@ -40,7 +40,7 @@ const int PAD_PINS[] = {
 const int NUM_PADS = 6;
 
 // Number of physically possible contact combinations
-const int NUM_CONTACTS = 5;
+const int NUM_CONTACTS = 6;
 
 // Required contact combinations (zero-based array indices)
 const int CONTACT_PAIRS[NUM_CONTACTS][2] = {
@@ -48,7 +48,8 @@ const int CONTACT_PAIRS[NUM_CONTACTS][2] = {
   {1, 5},  // C2C6 - Inside ring and thumb
   {2, 4},  // C3C5 - Inside middle and index
   {2, 5},  // C3C6 - Inside middle and thumb
-  {3, 4}   // C4C5 - Top middle and index
+  {3, 4},  // C4C5 - Top middle and index
+  {3, 5}   // C4C6 - Top middle and thumb
 };
 
 // IMU I2C pins
