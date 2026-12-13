@@ -49,7 +49,7 @@ class ASLGloveGUI:
         # Queue safely transfers results to Tkinter
 
         self.events = queue.Queue()
-        
+
         self.mode = tk.StringVar(
             value="Automatic"
         )
@@ -96,6 +96,83 @@ class ASLGloveGUI:
         )
 
     def build_interface(self):
+
+        # ---------- Button styles ----------
+
+        # Use ttk buttons and the clam theme
+        # to keep button text visible on Mac and Windows
+
+        self.button_style = ttk.Style(self.root)
+        self.button_style.theme_use("clam")
+
+        # Green Start button
+
+        self.button_style.configure(
+            "Start.TButton",
+            font=("Arial", 12, "bold"),
+            foreground="#FFFFFF",
+            background="#166534",
+            padding=(18, 10)
+        )
+
+        self.button_style.map(
+            "Start.TButton",
+            foreground=[
+                ("disabled", "#D1D5DB"),
+                ("!disabled", "#FFFFFF")
+            ],
+            background=[
+                ("disabled", "#4B5563"),
+                ("pressed", "#14532D"),
+                ("active", "#15803D")
+            ]
+        )
+
+        # Red Stop button
+
+        self.button_style.configure(
+            "Stop.TButton",
+            font=("Arial", 12, "bold"),
+            foreground="#FFFFFF",
+            background="#991B1B",
+            padding=(18, 10)
+        )
+
+        self.button_style.map(
+            "Stop.TButton",
+            foreground=[
+                ("disabled", "#D1D5DB"),
+                ("!disabled", "#FFFFFF")
+            ],
+            background=[
+                ("disabled", "#4B5563"),
+                ("pressed", "#7F1D1D"),
+                ("active", "#B91C1C")
+            ]
+        )
+
+        # Text editing buttons
+
+        self.button_style.configure(
+            "Edit.TButton",
+            font=("Arial", 11, "bold"),
+            foreground="#FFFFFF",
+            background="#374151",
+            padding=(12, 8)
+        )
+
+        self.button_style.map(
+            "Edit.TButton",
+            foreground=[
+                ("disabled", "#D1D5DB"),
+                ("!disabled", "#FFFFFF")
+            ],
+            background=[
+                ("disabled", "#4B5563"),
+                ("pressed", "#1F2937"),
+                ("active", "#4B5563")
+            ]
+        )
 
         # ---------- Main title ----------
 
@@ -170,13 +247,11 @@ class ASLGloveGUI:
 
         controls.pack(pady=10)
 
-        self.start_button = tk.Button(
+        self.start_button = ttk.Button(
             controls,
             text="Start",
             command=self.start_recognition,
-            bg="#166534",
-            fg="white",
-            font=("Arial", 12, "bold"),
+            style="Start.TButton",
             width=12
         )
 
@@ -185,13 +260,11 @@ class ASLGloveGUI:
             padx=8
         )
 
-        self.stop_button = tk.Button(
+        self.stop_button = ttk.Button(
             controls,
             text="Stop",
             command=self.stop_recognition,
-            bg="#991B1B",
-            fg="white",
-            font=("Arial", 12, "bold"),
+            style="Stop.TButton",
             width=12,
             state="disabled"
         )
@@ -311,13 +384,11 @@ class ASLGloveGUI:
             ("Clear", self.clear_text)
         ]:
 
-            tk.Button(
+            ttk.Button(
                 edit_frame,
                 text=text,
                 command=command,
-                bg="#374151",
-                fg="white",
-                font=("Arial", 11),
+                style="Edit.TButton",
                 width=12
             ).pack(
                 side="left",
@@ -339,7 +410,7 @@ class ASLGloveGUI:
             self.root,
             text=(
                 "10 Flex Sensors  |  "
-                "5 Contact Pairs  |  "
+                "6 Contact Pairs  |  "
                 "10 IMU Values"
             ),
             font=("Arial", 10),
@@ -418,69 +489,108 @@ class ASLGloveGUI:
     def process_events(self):
 
         # Process recognition events on the Tkinter thread
+
         try:
+
             while True:
+
                 event, value = self.events.get_nowait()
+
                 if event == "status":
+
                     self.status_text.set(value)
+
                 elif event == "connection":
+
                     if value:
+
                         self.connection_text.set(
                             "Bluetooth Connected"
                         )
+
                         self.connection_label.configure(
                             fg=self.green
                         )
+
                     else:
+
                         self.connection_text.set(
                             "Disconnected"
                         )
+
                         self.connection_label.configure(
                             fg=self.red
                         )
+
                 elif event == "prediction":
+
                     prediction, confidence = value
+
                     self.prediction_text.set(
                         f"Current prediction: {prediction}"
                     )
+
                     self.confidence_text.set(
                         f"RF probability: {confidence:.1%}"
                     )
+
                 elif event == "accepted":
+
                     # Append the accepted letter
                     # NONE is never sent as an accepted letter
+
                     self.recognized_text += value
+
                     self.letter_text.set(value)
+
                     self.output_text.set(
                         self.recognized_text
                     )
+
                 elif event == "labels":
+
                     self.labels_text.set(
                         "Supported labels: "
                         + ", ".join(value)
                     )
+
                 elif event == "warning":
+
                     self.labels_text.set(value)
+
                 elif event == "error":
+
                     self.status_text.set(
                         f"Error: {value}"
                     )
+
                 elif event == "finished":
+
                     self.start_button.configure(
                         state="normal"
                     )
+
                     self.stop_button.configure(
                         state="disabled"
                     )
+
                     self.mode_selector.configure(
                         state="readonly"
                     )
+
         except queue.Empty:
+
             pass
 
         # Wait for Bluetooth to disconnect before closing
+
         if self.closing:
-            if (self.worker is None or not self.worker.is_alive()):
+
+            if (
+                self.worker is None
+                or not self.worker.is_alive()
+            ):
+
                 self.root.destroy()
                 return
 
@@ -490,37 +600,51 @@ class ASLGloveGUI:
         )
 
     def add_space(self):
+
         self.recognized_text += " "
+
         self.output_text.set(
             self.recognized_text
         )
 
     def backspace(self):
+
         self.recognized_text = (
             self.recognized_text[:-1]
         )
+
         self.output_text.set(
             self.recognized_text
         )
 
     def clear_text(self):
+
         self.recognized_text = ""
+
         self.output_text.set("")
+
         self.letter_text.set("--")
 
     def close_window(self):
+
         self.closing = True
+
         self.start_button.configure(
             state="disabled"
         )
+
         self.stop_recognition()
 
 
 def main():
+
     root = tk.Tk()
+
     app = ASLGloveGUI(root)
+
     root.mainloop()
 
 
 if __name__ == "__main__":
+
     main()
