@@ -1,3 +1,4 @@
+
 # Extract features from complete sensor recording windows
 # Allows the Random Forest to recognize both static and motion letters
 # Shared by training and live prediction
@@ -7,12 +8,55 @@ import pandas as pd
 
 from .config import (
     SENSOR_COLUMNS,
+    ML_SENSOR_COLUMNS,
     WINDOW_SAMPLES,
     MIN_WINDOW_SAMPLES,
     NUM_SEGMENTS,
     MIN_WINDOW_DURATION,
     MAX_SAMPLE_GAP,
 )
+
+
+# ---------- Quaternion conversion ----------
+
+def quaternion_to_roll_pitch(qw, qx, qy, qz):
+
+    # Normalize the quaternion so its magnitude equals 1
+    # Prevents small measurement errors from affecting conversion
+
+    norm = np.sqrt(
+        qw**2 + qx**2 + qy**2 + qz**2
+    )
+
+    # Reject invalid quaternion readings
+    if np.any(norm < 1e-8):
+        raise ValueError("Invalid quaternion")
+
+    qw = qw / norm
+    qx = qx / norm
+    qy = qy / norm
+    qz = qz / norm
+
+    # Roll (rotation around X)
+    roll = np.arctan2(
+        2 * (qw * qx + qy * qz),
+        1 - 2 * (qx**2 + qy**2)
+    )
+
+    # Pitch (rotation around Y)
+    pitch = np.arcsin(
+        np.clip(
+            2 * (qw * qy - qz * qx),
+            -1.0,
+            1.0
+        )
+    )
+
+    # Return roll and pitch in radians
+    # Do not calculate yaw because absolute heading
+    # should not determine which letter is being signed
+
+    return roll, pitch
 
 
 def extract_features(readings, timestamps):
@@ -27,7 +71,7 @@ def extract_features(readings, timestamps):
     if len(data) < MIN_WINDOW_SAMPLES:
         raise ValueError("Not enough sensor readings")
 
-    # Make sure each row contains all 25 sensor values
+    # Make sure each row contains all 26 raw sensor values
     if data.shape != (
         len(timestamps),
         len(SENSOR_COLUMNS),
@@ -60,25 +104,44 @@ def extract_features(readings, timestamps):
     # ---------- Quaternion orientation ----------
 
     # q and -q represent the same physical orientation
-    # Correct sign flips so they are not interpreted as movement
-    data = data.copy()
+    # Converting to roll and pitch automatically removes
+    # the effect of quaternion sign flips
 
     quaternion_start = SENSOR_COLUMNS.index("qw")
 
-    q = data[
-        :, quaternion_start:quaternion_start + 4
-    ]
+    # Extract the four quaternion orientation values
+    qw = data[:, quaternion_start]
+    qx = data[:, quaternion_start + 1]
+    qy = data[:, quaternion_start + 2]
+    qz = data[:, quaternion_start + 3]
 
-    for i in range(1, len(q)):
+    # Convert quaternion orientation into roll and pitch
+    # Removes absolute yaw while preserving hand tilt
 
-        if np.dot(q[i - 1], q[i]) < 0:
-            q[i] *= -1
+    roll, pitch = quaternion_to_roll_pitch(
+        qw,
+        qx,
+        qy,
+        qz
+    )
 
-    # Make the initial quaternion sign consistent
-    first_component = np.argmax(np.abs(q[0]))
+    # Prevent sudden roll angle jumps within a recording
+    # For example, moving from +179 to -179 degrees
+    # should represent a small movement rather than
+    # a nearly complete rotation
 
-    if q[0, first_component] < 0:
-        q *= -1
+    roll = np.unwrap(roll)
+
+    # Replace the four quaternion columns with roll and pitch
+    # Keep all flex, contact, acceleration and gyroscope values
+    # Reduces 26 raw sensor values to 24 processed sensor values
+
+    data = np.column_stack([
+        data[:, :quaternion_start],
+        roll,
+        pitch,
+        data[:, quaternion_start + 4:]
+    ])
 
     # ---------- Resample sensor readings ----------
 
@@ -106,8 +169,8 @@ def extract_features(readings, timestamps):
 
     features = {}
 
-    # Calculate features for each of the 25 sensor columns
-    for i, name in enumerate(SENSOR_COLUMNS):
+    # Calculate features for each of the 24 processed sensor columns
+    for i, name in enumerate(ML_SENSOR_COLUMNS):
 
         signal = resampled[:, i]
 
@@ -170,7 +233,8 @@ def make_feature_frame(readings, timestamps):
     return pd.DataFrame([features])
 
 
-# 60 sensor rows
-# 26 values per row
-# Each trial produces 26 x 15 = 390 features
+# 60 sensor rows after resampling
+# 26 raw sensor values per row
+# 24 processed sensor values after quaternion conversion
+# Each trial produces 24 x 15 = 360 features
 # same calculation is performed for every letter during both training and live prediction

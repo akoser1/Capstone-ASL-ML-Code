@@ -92,6 +92,12 @@ def load_data():
 
         label = group[TARGET_COLUMN].iloc[0]
 
+        # Skip NONE trials when training only on ASL letters
+        # Keep the original recordings in the CSV file
+        if label == "NONE" and label not in VALID_LABELS:
+            continue
+
+        # Verify that the trial contains a valid label
         if label not in VALID_LABELS:
 
             raise ValueError(

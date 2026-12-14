@@ -68,8 +68,35 @@ NUM_FLEX = len(FLEX_COLUMNS)
 NUM_CONTACTS = len(CONTACT_COLUMNS)
 NUM_IMU = len(IMU_COLUMNS)
 
-# 10 flex + 5 contact + 10 IMU = 25 values
+# 10 flex + 6 contact + 10 IMU = 26 values
 EXPECTED_VALUES = len(SENSOR_COLUMNS)
+
+
+# ---------- Processed ML sensor configuration ----------
+
+# Convert the four quaternion values into roll and pitch
+# Removes absolute yaw so the model does not depend on
+# which direction the user is facing in the room
+#
+# Keep linear acceleration and gyroscope values
+# to preserve movement information for letters J and Z
+
+ML_IMU_COLUMNS = [
+    "roll", "pitch",         # Hand orientation without yaw
+    "ax", "ay", "az",        # Linear acceleration
+    "gx", "gy", "gz"         # Calibrated gyroscope
+]
+
+# Combine all processed sensor columns used by the RF
+# Raw Bluetooth packets and CSV columns remain unchanged
+
+ML_SENSOR_COLUMNS = (
+    FLEX_COLUMNS
+    + CONTACT_COLUMNS
+    + ML_IMU_COLUMNS
+)
+
+# 10 flex + 6 contact + 8 processed IMU = 24 values
 
 
 # ---------- Recording settings ----------

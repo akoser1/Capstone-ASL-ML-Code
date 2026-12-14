@@ -1,3 +1,4 @@
+
 # Determine how well your model identifies letters
 # it hasn't previously encountered
 #
@@ -18,7 +19,7 @@ from .config import (
     MODEL_DIR,
     FLEX_COLUMNS,
     CONTACT_COLUMNS,
-    IMU_COLUMNS,
+    ML_IMU_COLUMNS,
     RANDOM_STATE
 )
 
@@ -27,13 +28,16 @@ from .config import (
 
 # Group the calculated features according to
 # which physical sensors they came from
+#
+# Use the processed IMU columns because the Random Forest
+# now uses roll and pitch instead of quaternion orientation
 
 SENSOR_GROUPS = {
     "Flex Sensors": FLEX_COLUMNS,
     "Contact Sensors": CONTACT_COLUMNS,
-    "IMU Orientation": IMU_COLUMNS[:4],
-    "IMU Acceleration": IMU_COLUMNS[4:7],
-    "IMU Gyroscope": IMU_COLUMNS[7:10]
+    "IMU Orientation": ML_IMU_COLUMNS[:2],
+    "IMU Acceleration": ML_IMU_COLUMNS[2:5],
+    "IMU Gyroscope": ML_IMU_COLUMNS[5:8]
 }
 
 # Number of times to repeat permutation importance
@@ -178,10 +182,10 @@ def evaluate_permutation_importance(
     rng = np.random.default_rng(RANDOM_STATE)
 
     # Evaluate individual sensor groups
-    # Also evaluate all IMU features together
+    # Also evaluate all processed IMU features together
     permutation_groups = {
         **SENSOR_GROUPS,
-        "Total IMU": IMU_COLUMNS
+        "Total IMU": ML_IMU_COLUMNS
     }
 
     mean_drops = {}
