@@ -127,7 +127,7 @@ class LiveRecognizer:
             self.bad_packets += 1
             return
 
-        timestamp = time.monotonic()
+        timestamp = time.perf_counter()
 
         # Reset motion timers if Bluetooth data was interrupted
         if self.last_packet_time is not None:
@@ -374,7 +374,7 @@ class LiveRecognizer:
 
             await asyncio.sleep(0.05)
 
-            now = time.monotonic()
+            now = time.perf_counter()
 
             # Do not classify stale Bluetooth readings
             if self.last_packet_time is None:

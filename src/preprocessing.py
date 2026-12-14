@@ -1,4 +1,3 @@
-
 # Load the CSV
 # Separate the sensor readings from the letter labels
 # Convert complete recording trials into feature vectors

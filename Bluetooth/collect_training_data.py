@@ -146,7 +146,7 @@ async def main():
                     session,
                     trial,
                     current_label,
-                    time.monotonic(),
+                    time.perf_counter(),
                 ]
                 + sensor_values
             )

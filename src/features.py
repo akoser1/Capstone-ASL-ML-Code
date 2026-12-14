@@ -1,4 +1,3 @@
-
 # Extract features from complete sensor recording windows
 # Allows the Random Forest to recognize both static and motion letters
 # Shared by training and live prediction

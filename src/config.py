@@ -129,7 +129,7 @@ RANDOM_STATE = 42
 
 # ---------- Random Forest parameters ----------
 
-N_ESTIMATORS = 200  # How many decision trees RF will have
+N_ESTIMATORS = 150  # How many decision trees RF will have
     # Increasing trees improves stability but increases training time and memory usage
 
 MAX_DEPTH = None  # Trees continue growing until other stopping conditions reached

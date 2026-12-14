@@ -88,7 +88,7 @@ async def main():
             # Store readings from the complete recording window
             readings.append(sensor_values)
 
-            timestamps.append(time.monotonic())
+            timestamps.append(time.perf_counter())
 
         except (ValueError, UnicodeDecodeError):
 
