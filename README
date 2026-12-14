@@ -10,6 +10,9 @@ Dummy Test Commands:
     python main.py
     python -m src.predict
 
+Monitor Commands:
+python Bluetooth/live_sensor_monitor.py
+
 Training and Live Predict Commands:
     python -m Bluetooth.collect_training_data
     python main.py
