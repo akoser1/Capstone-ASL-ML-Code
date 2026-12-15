@@ -174,7 +174,7 @@ MIN_SAMPLES_LEAF = 1  # Min num of training samples that must remain in each res
 
 # ---------- Live prediction settings ----------
 
-CONFIDENCE_THRESHOLD = 0.75
+CONFIDENCE_THRESHOLD = 0.40
     # Minimum Random Forest probability required to accept a letter
     # Can adjust after testing the model
 
