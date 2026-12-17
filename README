@@ -4,6 +4,9 @@ Git Commands:
     git commit -m "What changed"
     git push
 
+Install Requirements:
+    python -m pip install -r requirements.txt
+
 Dummy Test Commands:
     pip install numpy pandas scikit-learn matplotlib joblib pyserial
     python generate_dummy_data.py
@@ -11,7 +14,7 @@ Dummy Test Commands:
     python -m src.predict
 
 Monitor Commands:
-python Bluetooth/live_sensor_monitor.py
+    python Bluetooth/live_sensor_monitor.py
 
 Training and Live Predict Commands:
     python -m Bluetooth.collect_training_data
